@@ -8,6 +8,9 @@
     "start": "node server.js"
   },
   "type": "module",
+  "dependencies": {
+    "express": "^4.21.2"
+  },
   "engines": {
     "node": ">=18"
   },
