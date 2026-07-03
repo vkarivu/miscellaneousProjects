@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Timer Viewer</title>
+    <style>
+      :root {
+        --sky1: #07071a;
+        --sky2: #271146;
+        --text: #fff6f7;
+        --accent: #fbf3ff;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: 'Trebuchet MS', 'Gill Sans', 'Segoe UI', sans-serif;
+        color: var(--text);
+        display: grid;
+        place-items: center;
+        background: radial-gradient(circle at 20% 20%, #4b2f9c, transparent 35%),
+          radial-gradient(circle at 80% 80%, #0d1a44, transparent 30%),
+          linear-gradient(160deg, var(--sky1), var(--sky2));
+      }
+      .frame {
+        width: min(880px, 94vw);
+        border: 1px solid #5c59ff;
+        background: #0d0a20d9;
+        border-radius: 18px;
+        padding: 22px;
+      }
+      .top {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .timer {
+        font-size: clamp(2.2rem, 10vw, 4rem);
+        margin: 8px 0 4px;
+      }
+      .done {
+        color: #ffdf7d;
+        font-size: 2rem;
+      }
+      .canvasWrap {
+        margin-top: 14px;
+        border-radius: 16px;
+        overflow: hidden;
+        border: 1px solid #453d8f;
+      }
+      canvas { width: 100%; aspect-ratio: 16 / 8; display: block; background: transparent; }
+    </style>
+  </head>
+  <body>
+    <div class="frame">
+      <p id="title">Loading...</p>
+      <p id="target"></p>
+      <div class="timer" id="countdown">--:--:--</div>
+      <p id="progressText" class="done"></p>
+      <div class="canvasWrap">
+        <canvas id="viz" width="1200" height="600"></canvas>
+      </div>
+      <p>Anyone with this link can watch the live countdown.</p>
+    </div>
+
+    <script>
+      const id = window.location.pathname.split('/').pop();
+      const timerLabel = document.getElementById('title');
+      const countdown = document.getElementById('countdown');
+      const targetText = document.getElementById('target');
+      const progressText = document.getElementById('progressText');
+
+      const canvas = document.getElementById('viz');
+      const ctx = canvas.getContext('2d');
+
+      const dpr = devicePixelRatio || 1;
+      canvas.width = 1200 * dpr;
+      canvas.height = 600 * dpr;
+      ctx.scale(dpr, dpr);
+
+      let totalMs = 0;
+      let done = false;
+      let spark = [];
+
+      function drawGround() {
+        const w = canvas.width / dpr;
+        const h = canvas.height / dpr;
+        ctx.clearRect(0, 0, w, h);
+
+        const grad = ctx.createLinearGradient(0, 0, 0, h);
+        grad.addColorStop(0, '#16102c');
+        grad.addColorStop(1, '#09040f');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+
+        ctx.fillStyle = '#131d4b';
+        ctx.fillRect(0, h - 80, w, 80);
+      }
+
+      function formatPart(n) {
+        return String(n).padStart(2, '0');
+      }
+
+      function renderFireworkBuild(progress01) {
+        const w = canvas.width / dpr;
+        const h = canvas.height / dpr;
+
+        const baseX = w * 0.5;
+        const baseY = h - 80;
+        const radius = 45 + progress01 * 80;
+        const opacity = Math.max(0.1, 1 - progress01);
+
+        ctx.fillStyle = `rgba(255, 255, 255, ${opacity})`;
+        ctx.strokeStyle = `rgba(183, 165, 255, ${0.3 + (1 - progress01) * 0.6})`;
+        ctx.lineWidth = 2;
+        for (let i = 0; i < 20; i++) {
+          const angle = (i / 20) * Math.PI * 2;
+          const x = baseX + Math.cos(angle) * radius;
+          const y = baseY - 10 + Math.sin(angle) * 6;
+          ctx.beginPath();
+          ctx.moveTo(baseX, baseY - 8);
+          ctx.lineTo(x, y);
+          ctx.stroke();
+        }
+
+        const pulse = 1 + Math.sin(Date.now() / 150) * 4 * (1 - progress01);
+        ctx.fillStyle = `rgba(255, 188, 76, ${Math.max(0, 0.9 - progress01)})`;
+        ctx.beginPath();
+        ctx.ellipse(baseX, baseY + 2, radius + pulse, 20 + pulse, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (progress01 > 0.97) {
+          for (let i = 0; i < 30; i++) {
+            ctx.fillStyle = `hsla(${320 + i * 4}, 95%, ${50 + (i % 4)}, ${Math.random() * 0.9})`;
+            const sx = baseX + (Math.random() - 0.5) * 260;
+            const sy = baseY - Math.random() * 140;
+            const r = Math.random() * 2.5 + 1;
+            ctx.beginPath();
+            ctx.arc(sx, sy, r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      function launchBurst() {
+        const w = canvas.width / dpr;
+        const h = canvas.height / dpr;
+        const cx = w / 2;
+        const cy = h * 0.35;
+        for (let i = 0; i < 80; i++) {
+          const speed = Math.random() * 2.8 + 1.1;
+          const angle = Math.random() * Math.PI * 2;
+          spark.push({
+            x: cx,
+            y: cy,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            life: Math.random() * 160 + 90,
+            hue: Math.random() * 90 + 320,
+          });
+        }
+      }
+
+      function renderFired() {
+        for (let i = spark.length - 1; i >= 0; i--) {
+          const s = spark[i];
+          s.x += s.vx;
+          s.y += s.vy;
+          s.vy += 0.015;
+          s.life -= 1;
+          ctx.fillStyle = `hsla(${s.hue}, 90%, 60%, ${Math.max(0, s.life / 160)})`;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+          if (s.life <= 0) spark.splice(i, 1);
+        }
+      }
+
+      function draw(timerDone) {
+        drawGround();
+        const w = canvas.width / dpr;
+        const h = canvas.height / dpr;
+
+        if (!timerDone) {
+          const progress01 = totalMs > 0 ? Math.max(0, Math.min(1, 1 - (leftMs / totalMs))) : 0;
+          renderFireworkBuild(progress01);
+        } else {
+          renderFired();
+        }
+
+        // firework core
+        const cx = w / 2;
+        const cy = h - 80;
+        ctx.fillStyle = timerDone ? '#ffd35d' : '#ff9db1';
+        ctx.beginPath();
+        ctx.arc(cx, cy - 4, 8 + (timerDone ? 2 : 0), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      let leftMs = 0;
+
+      async function refresh() {
+        const res = await fetch(`/api/timers/${id}`);
+        if (!res.ok) {
+          countdown.textContent = 'Not found';
+          return;
+        }
+        const data = await res.json();
+        if (!timerLabel.textContent || timerLabel.textContent === 'Loading...') {
+          timerLabel.textContent = data.title;
+          targetText.textContent = `Target time: ${new Date(data.targetTime).toLocaleString()}`;
+        }
+
+        const { remaining, done: isDone, targetTime } = data;
+        done = isDone;
+        const target = new Date(targetTime).getTime();
+        leftMs = target - Date.now();
+        totalMs = totalMs || Math.max(1, target - (Date.now() - (remaining.days * 86400000 + remaining.hours * 3600000 + remaining.minutes * 60000 + remaining.seconds * 1000)));
+
+        if (!done) {
+          countdown.textContent = `${formatPart(remaining.days)}d ${formatPart(remaining.hours)}:${formatPart(remaining.minutes)}:${formatPart(remaining.seconds)}`;
+          progressText.textContent = 'Building...';
+        } else {
+          countdown.textContent = '0d 00:00:00';
+          progressText.textContent = 'BOOM!';
+          if (spark.length === 0) launchBurst();
+        }
+      }
+
+      setInterval(() => {
+        if (done) {
+          launchBurst();
+        }
+        draw(done);
+      }, 40);
+
+      refresh();
+      setInterval(refresh, 1000);
+    </script>
+  </body>
+</html>
